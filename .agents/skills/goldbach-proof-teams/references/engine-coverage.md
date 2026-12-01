@@ -1,76 +1,159 @@
-# Engine coverage and the half-level packet audit
+# Engine coverage, and why the `K > 1/2` band resists
 
-This is an audit of available inputs, not a proof of the half-level prime-energy target. Source references below use upstream commit `706179a4b1801f2d54a3fb915eeae3d0cdd041ea`. Write `T0 = lean/Conjectures/Cuts/Task0b1b6b5438d48e6ec02b6121.lean`, `TS = lean/Conjectures/Cuts/Taskd324cc3273afb62d2e8801a3.lean`, and `FA = lean/Conjectures/Goldbach/FrontierSqrtModulusArcBand.lean`.
+This note records what the verified engines actually cover, and the five routes that have been
+ruled out for the half-level (`1/2 < K <= 3/4`) packet band. It is an audit, not a proof: the
+frozen targets it touches remain open.
 
-**1. Coverage: distinguish lag ranges, denominator ranges, and signs.**
+Line references are to upstream commit `706179a4b1801f2d54a3fb915eeae3d0cdd041ea`. Write
 
-| Input | Actual scope | Source |
-|---|---|---|
-| `LongLag0b.engine` | Absolute value of a signed lag-error window; requires `n / 2 ≤ H1`, `H2 ≤ n` | `T0:8466` |
-| `ShortLagC.variance` | Squared correlation errors against a specified truncated Ramanujan model, summed over `1 ≤ h ≤ HH n`, where `HH n = n.sqrt.sqrt` | `TS:3435`, definitions `TS:257`, `TS:264` |
-| `SqrtBandGRH.per_denominator_energy_l2` | Nonnegative L² error summed over **all** numerators `a : ZMod q`; requires `q ≤ n` and radius conditions `0 < r ≤ 1/24`, `(n+1)r ≥ 1`, with `r=H/(qn)` | `FA:2411` |
-| Sqrt-modulus arc-band conclusion | One-sided bound for the real part of a Goldbach-type complex integral, not an arbitrary masked positive L² bound | `FA:3994`, final declaration `FA:4021` |
+- `T0 = lean/Conjectures/Cuts/Task0b1b6b5438d48e6ec02b6121.lean` (namespace `LongLag0b`)
+- `TS = lean/Conjectures/Cuts/Taskd324cc3273afb62d2e8801a3.lean` (namespace `ShortLagC`)
+- `FA = lean/Conjectures/Goldbach/FrontierSqrtModulusArcBand.lean`
 
-The last two rows are different results. In particular, the `sqrt(n)/log^4(n)` cutoff and one-sided conclusion must not be attributed to `per_denominator_energy_l2`. These inputs do not, by themselves, supply the full half-level energy estimate. This audit does **not** establish that a particular intermediate lag interval is empty of all possible engines.
+and, for the three quantities used below,
 
-**2. What the `gl_key` calculation does and does not exclude.**
+```
+Q n    = (Nat.log 2 (n+2))^2                                   T0:23
+L n    = max 1 (Nat.log 2 n / 2)                               T0:34
+K n t  = (sum_{j < L n} cos (2*pi*2^(j+1)*t)) / (L n)          T0:40
+B n    = {t | t not in arcs n and 1/2 < K n t}                 T0:42
+F n t  = ‖spec n (high n) t‖^2                                 T0:48
+R n    = Nat.sqrt (Nat.sqrt n)  ~  n^(1/4)                     T0:51
+```
 
-`gl_key` (`T0:1046`) absorbs `(7/5)^L` into `(R+1)(99/100)^L`. With the fixed certificate `tl_par=0.9`, `tl_rate=1.374` (`T0:364`, `T0:370`), let `B(theta)=1.374 exp(-0.9 theta)`. Reusing the fixed `0.99` gain requires
+## 1. Coverage: three engines, three disjoint ranges
 
-`2 B(theta) ≤ 0.99 sqrt(2)`, i.e. `theta ≥ 0.7492779110...`.
+| Input | What it actually bounds | Range | Source |
+|---|---|---|---|
+| `LongLag0b.engine` | signed lag-error window, in absolute value | `n/2 <= H1 <= H2 <= n` | `T0:8466` |
+| `ShortLagC.variance` | squared correlation errors against a truncated Ramanujan model | `1 <= h <= n.sqrt.sqrt = n^(1/4)` | `TS:3435` |
+| `SqrtBandGRH.per_denominator_energy_l2` | nonnegative L² error summed over **all** numerators `a : ZMod q` | denominator side, `q <= n`, radius `H/(q n)` | `FA:2411` |
 
-If an arbitrary gain strictly below 1 is allowed, the limiting cutoff is instead `theta > 0.7381108712...`. Thus **the 1/2 threshold is outside this mechanism**, but it would be incorrect to claim that every threshold below 3/4 is excluded. These are limitations of this proof architecture, not impossibility theorems for all half-level targets.
+The middle range `(n^(1/4), n/2)` is covered by none of them. That is a statement about these
+three engines, not a claim that no engine can exist.
 
-**3. The local energy gap, and a useful numerator-grouping improvement.**
+Two further cautions, both learned the hard way:
 
-`cb_hit` (`T0:7318`) gives at most `exp(7) (16/9)^L` hit cells at the slightly larger level `L/2−1`. Since `2^L` is comparable to `sqrt(n)`, this is `O(n^0.4150375...)`. Paying the current `interval_l2` (`T0:1285`) bound `R^3 log^4(n)` independently on each cell produces `O(n^1.1650375... log^4(n))`. A **single-cell** bound `R^2 log^A(n)` instead gives `O(n^0.9150375... log^A(n))=o(n)`.
+- `FA:3994` and the frozen theorem `FA:4021` are a **one-sided** bound on the real part of a
+  Goldbach-type complex integral. They are not a masked positive L² bound, and the
+  `sqrt(n)/log^4(n)` cutoff belongs to the denominator side, not to a lag range.
+- `TS:3435` is an **L²** statement. Converting it to L¹ by Cauchy–Schwarz costs a square root of
+  the number of lags and does not close anything here.
 
-The cell length is `2^(−L) ≍ R^(−2)`. This is not the same question as bounding a full arc of radius `1/(qR)`.
+## 2. The `gl_key` ceiling: why threshold transplant fails
 
-There is also a weaker average target worth retaining: `il_core` (`T0:1182`) discards all but one numerator using `Finset.single_le_sum`. Before discarding, sum all the disjoint selected pieces assigned to each `(q,a)`, then sum the numerators for a fixed q. Using `H=4(R+1)^3` as in `interval_l2`, and only then summing `q≤R`, gives `O(R(R+1)^3 log^4(n))=O(n log^4(n))`. This improves the naive full-rational-cover bill `O(n^(5/4) log^4(n))`, but does not yet give `o(n)`. Counting selected numerators does not justify multiplying their energy by their proportion without a new argument.
+`main` (`T0:2794`) proves `∫_{mask34 n} F <= n/1152`, where `mask34 n = B n ∩ {3/4 < K n t}`
+(`T0:45`). The half-level target replaces `mask34` by `B` at twice the budget, so the natural
+attempt is to rerun `main` with `1/2` in place of `3/4`. That fails arithmetically.
 
-**4. Two checked auxiliary results.**
+`main` closes its GRH-error term by multiplying a cell count by a per-cell bound:
 
-The companion module is prepared as `Conjectures.Goldbach.PacketHalfLevelAudit`:
+- `hit34_card` (`T0:861`): `card (hit m (3/4 * m)) <= C * (7/5)^m`
+- `interval_l2` (`T0:1285`): per cell `∫ ‖spec n w - mdl n q a‖^2 <= C * (R n + 1)^3 * log^4 n`
 
-- `audit_half_area` (`lean/Conjectures/Goldbach/PacketHalfLevelAudit.lean:24`): the area of the full half-level mask B is at most `exp(−L/8)`; this reuses the existing area theorem.
-- `audit_model_large` (same proposed file, line 141): for arbitrary admissible `centres` assignments, models with `q>Q^2` have total energy at most `epsilon*n` on the cells hit at `L/2`, eventually. It uses `cb_hit`, `res_count` (`T0:7894`), and a `1/64` near-cell distance so that the centre threshold loses less than 13, matching `cnt2`.
+The product `(7/5)^(L n) * (R n)^3` would exceed `n`. It is saved by `gl_key` (`T0:1046`):
 
-The original auxiliary file was independently recompiled by the collaborator on Lean 4.36.0 / Mathlib `fc4f59e577feb1a4956671bc04ac18aaaf8cd842`. See the contribution validation record for the namespaced file. The small-denominator part is already handled by `model_le_G` (`T0:1576`) and `G_mass` (`T0:2784`), with the necessary `q≤Q^2` restriction. The model term is therefore not the remaining obstruction in this selected-cell approach.
+```lean
+theorem gl_key (n : ℕ) (hn : 4 ≤ n) :
+    (7/5 : ℝ) ^ (L n) <= ((R n : ℝ) + 1) * (99/100 : ℝ) ^ (L n)
+```
 
-**5. Routes to avoid.**
+because `7/5 = (140/99) * (99/100)` and `(140/99)^4 = 3.999184 <= 4`, which gives
+`(140/99)^(L n) < R n + 1` and turns `(R n)^3` into `(R n + 1)^4 <= 16 n`, while
+`(99/100)^(L n)` absorbs `log^4 n`.
 
-- **Pure exponential moments reaching base 0.7:** an analytic change-of-measure argument with independent biased binary digits, `P(bit=0)=17/20`, gives mean cosine `c>0.5268` and entropy `h=0.4227090878...`. Consequently every valid fixed-parameter exponential rate obeys `rho(lambda) exp(−lambda/2) ≥ exp(h−log(2)+lambda(c−1/2)) > 0.763 > 1/sqrt(2)` for `lambda≥0`. Increasing lambda while keeping the old rate is invalid. This concerns pure moments of P, not joint prime-weighted estimates. The relevant literature framework is Aistleitner et al., *Large Deviation Principles for Lacunary Sums*, Theorem B / Proposition 3.4: https://arxiv.org/html/2012.05281v1 .
-- **Uniform full-arc `R^2` error:** already for `q=1`, disjoint `1/n`-scale neighborhoods of `1/d`, with prime `d∈[R,2R]`, contribute at least `c R^3/log(R)`. The local approximation error is `O(d log^4(n))` by `le_shell_energy` (`T0:4071`, use radius `1/n`), while each model peak contributes `≫n/d^2`. This analytic obstruction does not refute a bound on a single `R^(−2)` cell, or the original masked target.
-- **Changing only the counting threshold in `main`:** the existing count-times-`R^3` budget fails at 1/2. Changing fixed constants cannot fix its positive excess power.
+So the whole construction requires `(2B)^4 <= 4`, that is `2B <= sqrt 2`, where `B` is the tail
+base of the exponential-moment certificate (`tl_moment` `T0:608`, tilt `T0:364`,
+rate `T0:370`). With `B(theta) = rate * exp (-tilt * theta)`:
 
-The analytic obstructions are written arguments; they are not claimed as Lean-formalized theorems. The half-level prime-energy target remains unresolved.
+| theta | B | 2B | vs sqrt 2 | exponent of the error term |
+|---|---|---|---|---|
+| 3/4 (current) | 0.69958 | 1.39916 | under by 0.35% | 0.9923 |
+| 1/2 (half level) | 0.87610 | 1.75220 | **over by 23.9%** | 1.1546 |
 
+Reusing the fixed `0.99` gain needs `theta >= 0.7492779...`; allowing any gain below 1 the cutoff
+is `theta > 0.7381108...`. **The half-level threshold is outside this mechanism** — but that is a
+limitation of this proof architecture, not an impossibility theorem for every half-level target.
 
-## Navigation
+## 3. Four more routes, ruled out
 
-See [the auxiliary module](../../../../lean/Conjectures/Goldbach/PacketHalfLevelAudit.lean). Line references above use the pinned audit baseline, not future main revisions.
+**3a. Per-cell `R^2` via small denominators.** Taking the covering radius down to the cell width
+`2^(-L) ~ R^(-2)` would make each cell cost `q_k * R^2 * log^4 n`, and the account would close if
+`sum_{k in hit} q_k = o (R^2)`. This is false: for `n = 2^(4m)`, `R = 2^m`, `L = 2m`, at least
+`R/4` cells in `k in [4R, 5R)` are hit (the identity `P_{2m}(u/R) = P_m(u/R) + P_m(u)` plus the
+lacunary CLT), and each of their centres must satisfy `q_k >= R/10`. Hence
+`sum q_k >= R^2/40 = sqrt n / 40`, which is `Omega (sqrt n)`.
 
-## Analytic argument behind the exponential-moment obstruction
+**3b. Pure exponential moments.** For the actual dyadic packet, every fixed-parameter exponential
+rate obeys `rho(lambda) * exp (-lambda/2) > 0.763 > 1/sqrt 2 > 0.7` for `lambda >= 0`, so the
+`0.7` base cannot be reached by strengthening the moment certificate alone. The relevant
+framework is Aistleitner et al., *Large Deviation Principles for Lacunary Sums*,
+Theorem B / Proposition 3.4, arXiv:2012.05281.
 
-These calculations are independent of the Lean module. Let the binary digits of X be independent with probabilities p=17/20 for 0 and r=3/20 for 1. Its law is invariant under doubling. If c=E cos(2πX), then conditioning on the first digit gives c=(7/10)E cos(πX).
+**3c. Uniform full-arc `R^2`.** For `q = 1` alone, the `1/n`-scale neighbourhoods of `1/d` with
+prime `d in [R, 2R]` already contribute at least `c R^3 / log R`. This refutes a bound on a wide
+arc, not a bound on a single cell of length `R^(-2)`.
 
-The moments satisfy M_0=1 and
+**3d. Absolute values in the lag domain.** With the actual mask `D n = B n \ mask34 n` and the
+actual prime correlation `C n h = sum k high_n k * high_n (k+h)`,
+`sum_{n^(1/4) < h < n/2} |V_{D n} h| * C n h >= c n`. The set `D n` has `O (n^(2/5))` jump
+points, so `|V_D h| << n^(2/5)/|h|`; a Fejer/Bernstein argument at `x_0 = 1/255` gives an
+unconditional lower bound on the L¹ mass. So the lag-domain route cannot be closed by taking
+absolute values everywhere; any proof must use cancellation in the signed sum.
 
-`M_k = r/(2^k−1) * sum_{j<k} binom(k,j) M_j`.
+## 4. The one factor that separates the current bound from the target
 
-In particular, M_2=13/200, M_4=2131/100000 and M_6=24692459/2604000000. The alternating cosine series, together with 3.14<π<22/7, implies
+`cb_hit` (`T0:7318`) gives at most `exp 7 * (16/9)^L` hit cells at the half level, and `2^L` is
+comparable to `sqrt n`, so that count is `O (n^0.415)`. Paying the current per-cell
+`R^3 log^4 n` gives `O (n^1.165 log^4 n)`. A **single-cell** bound of `R^2 log^A n` instead gives
+`O (n^0.915 log^A n) = o (n)`.
 
-`c ≥ (7/10)(1 − (22/7)^2 M_2/2 + (3.14)^4 M_4/24 − (22/7)^6 M_6/720) > 0.5268`.
+So the gap between what is available and what the frozen budget needs is exactly **one factor of
+`R = n^(1/4)`**, in the per-cell GRH energy bound on a cell of length `2^(-L) = R^(-2)`.
+This is not the same question as bounding a full arc of radius `1/(qR)` (see 3c).
 
-For a finite absolutely continuous change of measure, bias only the first m binary digits and leave the rest fair. Its relative entropy with respect to Lebesgue measure is m(log 2−h(p)); coupling its tail to the invariant biased law gives E P_m≥mc−4π. Jensen therefore implies
+## 5. The decomposition that should be used instead
 
-`log integral exp(lambda P_m) ≥ m(lambda c + h(p) − log 2) − 4π lambda`.
+Mixing full-circle and minor-arc integrals is a mistake worth recording. The correct bookkeeping
+is: let `M_n` be the major-arc integral `∫_{arcs n} 2 K F`, and split the minor arcs at the two
+thresholds,
 
-Every fixed-parameter exponential upper-bound rate must consequently satisfy the inequality in item 5. The strict comparison exp(h(p)−log 2)>763/1000 can be certified with the positive series `log x = 2 sum_{j≥0} z^(2j+1)/(2j+1)`, z=(x−1)/(x+1), with its geometric remainder bound. This argument is not a claim that the biased binary law has a Lebesgue density: only its finite-digit approximations are used in Jensen.
+```
+H = arcs^c ∩ {K > 3/4},   D = arcs^c ∩ {1/2 < K <= 3/4},   N = arcs^c ∩ {K <= 1/2}
+T_n = ∫_0^1 2 K F = M_n + R_n + W_n + J_n        (exact)
+```
 
-## Provenance and validation
+with `R_n, W_n, J_n` the integrals over `H, D, N`. Then `main` gives `0 <= R_n <= 2 b_n` with
+`b_n = n/1152`; on `D` one has `1 < 2K <= 3/2`, hence `U_n <= W_n <= (3/2) U_n` for
+`U_n = ∫_D F`; and with `Delta_n = T_n - M_n - J_n = R_n + W_n >= 0`,
 
-The auxiliary proof adapts the model-mass argument in `LongLag0b.model_large` (T0:2592), reusing the existing kernel and centre lemmas. Its area bound reuses `GoldbachPacket.maskedArea` from `PacketEnergyFromRationalRegions`. The added part is the half-level assembly using existing `cb_hit` and `res_count`, with the tighter near-cell radius.
+```
+max (0, (2/3)(Delta_n - 2 b_n)) <= U_n <= Delta_n
+```
 
-The exact namespaced source, with dependency queries appended only to a temporary check file, compiled successfully under Lean 4.36.0 and locked Mathlib `fc4f59e577feb1a4956671bc04ac18aaaf8cd842`. Both `audit_half_area` and `audit_model_large` depend only on `propext`, `Classical.choice`, and `Quot.sound`. This is local compilation evidence, not a task-desk formal verdict. It proves no frozen open target.
+The sufficient condition `Delta_n <= b_n` closes the band half-budget `U_n <= b_n`.
+For the original frozen budget `integral_B F <= 2 b_n`, `Delta_n <= 2 b_n` is sufficient;
+`Delta_n > (7/2) b_n` for arbitrarily large even `n` refutes that original budget as well.
+Indeed, writing `E_H = integral_H F <= b_n` and `E_B = integral_B F`, one has
+`E_B <= Delta_n <= (3/2) E_B + (1/2) E_H`. The major-arc side is quantified:
+`M_n = 4 C_2 n + o(n)` with `4 C_2 = 2.640647263...`, `C_2 = prod_{p>2}(1 - 1/(p-1)^2)`.
+What is still missing is joint control of the growing dyadic family
+`T_n - 4 C_2 n` together with `J_n`.
+
+## 6. Reachability outside this band
+
+The whole project reduces to `FullGoldbachFromMinor` (verified, 71 lines): a finite check, a major
+arc lower bound, and a minor arc lower bound. `FrontierType2MatrixBridge` is a verified
+implication from ten Type-II cells; the column `B*B4` (cells (1,4), (2,4), (3,4), (4,4)) is
+proved, six cells remain. Every proved cell has one factor above `Q n = n^(1/3)`, which is what
+lets a large sieve enter; the three cells whose two factors both stay below `n^(1/3)` — (1,1),
+(1,2), (2,2) — are exactly the ones with no or partial supply.
+
+## 7. Provenance
+
+The line references above were checked against the upstream tree listed at the top. The
+counterexample in 3a, the obstruction in 3b, the example in 3c and the lower bound in 3d were
+derived during a separate audit; they are written arguments, not Lean-formalised theorems. The
+kernel identity `∫_0^1 ‖spec n f t‖^2 * cos (2*pi*h*t) dt = A n h f` for `h >= 1` does follow
+formally from `lag_identity` (`T0:3339`) by taking `z = 1/(4h)`, and compiled under Lean 4.36.0
+with Mathlib `fc4f59e577feb1a4956671bc04ac18aaaf8cd842`.
